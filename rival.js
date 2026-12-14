@@ -2,55 +2,17 @@
 // per-page zoom, horizontal smear, vignette). Draws 1080x1920 (or 720x1280) frames on a canvas.
 "use strict";
 
-// ------------------------------------------------------------------ random
-function hash(...nums) {
-  let h = 0x811c9dc5;
-  for (const n of nums) {
-    let v = Math.floor(n) | 0;
-    h = Math.imul(h ^ v, 0x01000193);
-    h = Math.imul(h ^ (v >>> 16), 0x01000193);
-    h ^= h >>> 13;
-  }
-  return h >>> 0;
-}
-class Rng {
-  constructor(...seed) { this.s = hash(...seed) || 1; }
-  random() {
-    let t = (this.s = (this.s + 0x6d2b79f5) | 0);
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  }
-  uniform(a, b) { return a + (b - a) * this.random(); }
-  randint(a, b) { return a + Math.floor(this.random() * (b - a + 1)); }
-  choice(arr) { return arr[Math.floor(this.random() * arr.length)]; }
-  choices(names, weights) {
-    const tot = weights.reduce((a, b) => a + b, 0);
-    let r = this.random() * tot;
-    for (let i = 0; i < names.length; i++) { r -= weights[i]; if (r <= 0) return names[i]; }
-    return names[names.length - 1];
-  }
-  shuffle(a) {
-    for (let i = a.length - 1; i > 0; i--) { const j = Math.floor(this.random() * (i + 1)); [a[i], a[j]] = [a[j], a[i]]; }
-    return a;
-  }
-  gauss() {
-    const u = Math.max(1e-12, this.random()), v = this.random();
-    return Math.sqrt(-2 * Math.log(u)) * Math.cos(2 * Math.PI * v);
-  }
-}
-const clamp = (v, a, b) => Math.min(Math.max(v, a), b);
-
 // ------------------------------------------------------------------ settings (measured on the competitor)
 const RIVAL_DEFAULTS = {
   fontSize: 50, textColor: "#141414", color: "#F9A4C7", padX: 5, padY: 3,
   startHold: 1, endHold: 10, ease: 1, speed: 1, openingFrames: 6, finalHold: 1, endAlone: true,
   pageZoom: 0.005, smear: 0.07, sharpBand: 0.12, falloff: 0.35, falloffBottom: 1.0, vignette: 0.7,
   jitter: 0.03, scaleMin: 0.3, scaleMax: 2.3, notebookShare: 0.15, language: "es", seed: 1,
-  paper: "mixed",
+  paper: "mixed", fontFamily: "Times New Roman", fontWeight: "regular", emoji: "", followsPage: false,
 };
+const RIVAL_EMOJIS = ["", "❤️", "🤍", "🤲", "🙏", "✨", "💛"];
 const COMPETITOR_COLORS = { "#F9A4C7": "وردي", "#A6D1F5": "أزرق", "#B8F0A6": "أخضر", "#F5EE5B": "أصفر" };
-const ARABIC_FONT = '"Times New Roman", "Geeza Pro", "Arial", serif';
+
 
 // ------------------------------------------------------------------ texts (written for this project)
 const SHORT = {
@@ -107,40 +69,11 @@ const CHAPTERS = ["CHAPTER IV", "CHAPTER IX", "CHAPTER XII", "CHAPTER VII", "BOO
 const TEMPLATES = { start: 0.32, end: 0.14, middle: 0.12, pullquote: 0.15, quote_inline: 0.08, headline: 0.10 };
 const HAND_INKS = ["#5B4BA0", "#2F4FA8", "#7A3E9D", "#1F5E8C"];
 
-// ------------------------------------------------------------------ fonts available on this device
-function installedFonts(cands) {
-  const c = document.createElement("canvas").getContext("2d");
-  const probe = "abcdefghijklmnopqrstuvwxyz ÉÑ 0123456789";
-  const out = [];
-  for (const base of ["monospace", "sans-serif"]) {
-    c.font = `40px ${base}`;
-    const ref = c.measureText(probe).width;
-    for (const f of cands) {
-      c.font = `40px "${f}", ${base}`;
-      if (Math.abs(c.measureText(probe).width - ref) > 0.5 && !out.includes(f)) out.push(f);
-    }
-  }
-  return cands.filter((f) => out.includes(f));
-}
-let SERIFS = null, HANDS = null;
-function fontLists() {
-  if (!SERIFS) {
-    SERIFS = installedFonts(["Baskerville", "Hoefler Text", "Charter", "Palatino", "Georgia", "Big Caslon", "Cochin"]);
-    if (!SERIFS.length) SERIFS = ["Times New Roman", "Georgia", "serif"];
-    HANDS = installedFonts(["Bradley Hand", "Noteworthy", "Chalkboard SE", "Comic Sans MS", "Marker Felt"]);
-    if (!HANDS.length) HANDS = SERIFS;
-  }
-}
-function font(fam, px, weight = 400, italic = false) {
-  return `${italic ? "italic " : ""}${weight} ${Math.max(1, Math.round(px))}px "${fam}"`;
-}
-const pxOf = (f) => parseFloat(f.match(/(\d+(?:\.\d+)?)px/)[1]);
-
 // ------------------------------------------------------------------ the Arabic line
-function layoutPhrase(ctx, text, px, W, H, maxW) {
+function rivalLayout(ctx, text, px, W, H, maxW, family, weight) {
   const words = text.trim().split(/\s+/);
   let size = px;
-  const set = () => { ctx.font = `400 ${size}px ${ARABIC_FONT}`; ctx.direction = "rtl"; };
+  const set = () => { ctx.font = `${weight} ${size}px "${family}", "Geeza Pro", serif`; ctx.direction = "rtl"; };
   set();
   let width = ctx.measureText(text).width;
   while (width > maxW && size > px * 0.7) { size *= 0.96; set(); width = ctx.measureText(text).width; }
@@ -171,47 +104,6 @@ function layoutPhrase(ctx, text, px, W, H, maxW) {
     top: out[0].top, bottom: out[out.length - 1].bottom,
     width: Math.max(...out.map((l) => l.width)),
   };
-}
-
-// ------------------------------------------------------------------ rhythm
-function cutSchedule(total, sh, eh, power) {
-  const out = [];
-  let t = 0, carry = 0;
-  while (t < total) {
-    const u = t / Math.max(1, total);
-    const h = sh + (eh - sh) * Math.pow(u, power) + carry;
-    let n = Math.max(1, Math.floor(h));
-    carry = h - n;
-    n = Math.min(n, total - t);
-    out.push([t, n]);
-    t += n;
-  }
-  if (out.length > 1 && out[out.length - 1][1] < Math.max(2, Math.floor(eh * 0.4))) {
-    const last = out.pop(), prev = out.pop();
-    out.push([prev[0], prev[1] + last[1]]);
-  }
-  return out;
-}
-
-// ------------------------------------------------------------------ paper texture (shared)
-const _grain = {};
-function grainCanvas(W, H) {
-  const key = W + "x" + H;
-  if (!_grain[key]) {
-    const c = document.createElement("canvas");
-    c.width = W; c.height = H;
-    const g = c.getContext("2d");
-    const img = g.createImageData(W, H);
-    const r = new Rng(77);
-    const d = img.data;
-    for (let i = 0; i < d.length; i += 4) {
-      const v = 128 + (r.random() + r.random() + r.random() - 1.5) * 18;
-      d[i] = d[i + 1] = d[i + 2] = v; d[i + 3] = 255;
-    }
-    g.putImageData(img, 0, 0);
-    _grain[key] = c;
-  }
-  return _grain[key];
 }
 
 // ------------------------------------------------------------------ pages
@@ -283,7 +175,7 @@ class Writer {
 class Pages {
   constructor(z, W, H) {
     this.z = z; this.W = W; this.H = H; this.k = W / 1080;
-    fontLists();
+    const F = fonts(); this.serifs = F.serif; this.hands = F.latinHand;
     this.tpl = {}; this.scales = {}; this.finalIndex = -1;
   }
   templateFor(i) {
@@ -332,20 +224,7 @@ class Pages {
     ctx.setTransform(1, 0, 0, 1, 0, 0);
     ctx.globalCompositeOperation = "source-over";
     ctx.globalAlpha = 1;
-    ctx.fillStyle = `rgb(${rgb.map((c) => clamp(Math.round(c + j), 0, 255)).join(",")})`;
-    ctx.fillRect(0, 0, W, H);
-    // grain
-    ctx.globalCompositeOperation = "overlay";
-    ctx.globalAlpha = 0.55;
-    const g = grainCanvas(W, H);
-    const flip = rng.randint(0, 3);
-    ctx.save();
-    ctx.translate(flip & 1 ? W : 0, flip & 2 ? H : 0);
-    ctx.scale(flip & 1 ? -1 : 1, flip & 2 ? -1 : 1);
-    ctx.drawImage(g, 0, 0);
-    ctx.restore();
-    ctx.globalAlpha = 1;
-    ctx.globalCompositeOperation = "source-over";
+    fillPaper(ctx, W, H, rgb.map((c) => clamp(Math.round(c + j), 0, 255)), rng);
     ctx.textBaseline = "alphabetic";
     ctx.direction = "ltr";
     ctx.textAlign = "left";
@@ -389,7 +268,7 @@ class Pages {
     return rows;
   }
   headerBlock(w, x0, x1, bottom, px, rng) {
-    const fam = rng.choice(SERIFS);
+    const fam = rng.choice(this.serifs);
     const hf = font(fam, px * rng.uniform(1.9, 2.3), 400);
     const df = font(fam, px * 0.62, 400, true);
     const bf = font(fam, px * 0.6, 400, true);
@@ -426,7 +305,7 @@ class Pages {
     if (x1 > slot.right + gap * 2) w.draw(w.take(f, (x1 - slot.right - gap) * w.rng.uniform(0.8, 1.0)), f, slot.right + gap, slot.baseline);
   }
   article(w, slot, s, mode) {
-    const rng = w.rng, fam = rng.choice(SERIFS);
+    const rng = w.rng, fam = rng.choice(this.serifs);
     const [px, pitch] = this.metrics(rng, slot, s);
     const [x0, x1] = this.column(slot, s, mode, rng);
     const f = font(fam, px);
@@ -446,7 +325,7 @@ class Pages {
   _t_end(w, slot, s) { this.article(w, slot, s, "end"); }
   _t_middle(w, slot, s) { this.article(w, slot, s, s > 1.0 ? "middle" : "start"); }
   _t_pullquote(w, slot, s) {
-    const rng = w.rng, fam = rng.choice(SERIFS);
+    const rng = w.rng, fam = rng.choice(this.serifs);
     const qf = font(fam, slot.px * rng.uniform(1.0, 1.18), 700);
     const x0 = slot.left, qw = this.W * rng.uniform(0.5, 0.66);
     w.text("“", qf, slot.right + slot.px * 0.05, slot.baseline);
@@ -468,7 +347,7 @@ class Pages {
     this.fillDown(w, x0, col1, y + pitch * 1.2, px, pitch, fam);
   }
   _t_quote_inline(w, slot, s) {
-    const rng = w.rng, fam = rng.choice(SERIFS);
+    const rng = w.rng, fam = rng.choice(this.serifs);
     const qf = font(fam, slot.px * rng.uniform(1.0, 1.25) * Math.max(0.9, Math.min(s, 1.3)), 700, rng.random() < 0.6);
     const x0 = slot.left - this.W * rng.uniform(0.25, 0.45);
     const x1 = Math.max(slot.right + this.W * 0.3, x0 + this.W * 0.95);
@@ -488,7 +367,7 @@ class Pages {
     this.fillDown(w, x0, x1, lastY + qp * 1.1, px, pitch, fam);
   }
   _t_headline(w, slot, s) {
-    const rng = w.rng, fam = rng.choice(SERIFS);
+    const rng = w.rng, fam = rng.choice(this.serifs);
     const x0 = slot.left, x1 = x0 + this.W * rng.uniform(0.8, 0.88);
     const hf = font(fam, slot.px * rng.uniform(0.85, 1.0), 700);
     w.text(":", hf, slot.right + 2, slot.baseline);
@@ -508,7 +387,7 @@ class Pages {
     this.fillUp(w, x0, x1, slot.top - px * 5.5, px, pitch, fam);
   }
   _t_notebook(w, slot, s) {
-    const rng = w.rng, p = w.p, hand = rng.choice(HANDS);
+    const rng = w.rng, p = w.p, hand = rng.choice(this.hands);
     const px = slot.px * 0.95 * Math.max(0.8, Math.min(s, 1.5));
     const pitch = px * 1.75;
     p.strokeStyle = "rgba(120,160,210,0.47)";
@@ -542,12 +421,6 @@ class Pages {
 }
 
 // ------------------------------------------------------------------ renderer
-function makeCanvas(w, h) {
-  const c = document.createElement("canvas");
-  c.width = w; c.height = h;
-  return c;
-}
-
 class RivalEngine {
   constructor(opts) {
     this.z = { ...RIVAL_DEFAULTS, ...opts };
@@ -562,7 +435,8 @@ class RivalEngine {
     this.variants = {};
     this.phrase = this.variant(1.0);
     this.cy = (this.phrase.top + this.phrase.bottom) / 2;
-    this.follows = this.phrase.width < this.W * 0.45;
+    this.follows = this.z.followsPage || this.phrase.width < this.W * 0.45;
+    this.fin = { ...FINISH_DEFAULTS, ...(opts.finish || {}) };
     this.pages = new Pages(this.z, this.W, this.H);
     this.segments = this.schedule();
     this.pages.finalIndex = this.segments.length - 1;
@@ -603,7 +477,7 @@ class RivalEngine {
   variant(scale) {
     const key = Math.round(scale * 100) / 100;
     if (!this.variants[key]) {
-      this.variants[key] = layoutPhrase(this.scratch, this.text, this.z.fontSize * this.k * key, this.W, this.H, this.W * 0.86);
+      this.variants[key] = rivalLayout(this.scratch, this.text, this.z.fontSize * this.k * key, this.W, this.H, this.W * 0.86, this.z.fontFamily, WEIGHTS[this.z.fontWeight] || 400);
       this.variants[key].scale = key;
     }
     return this.variants[key];
@@ -627,11 +501,17 @@ class RivalEngine {
   drawLine(ctx, ph, dx, pad, padY) {
     ctx.fillStyle = this.z.color;
     for (const l of ph.lines) ctx.fillRect(l.left - pad + dx, l.top - padY, l.width + 2 * pad, l.bottom - l.top + 2 * padY);
-    ctx.font = `400 ${ph.px}px ${ARABIC_FONT}`;
+    ctx.font = `${WEIGHTS[this.z.fontWeight] || 400} ${ph.px}px "${this.z.fontFamily}", "Geeza Pro", serif`;
     ctx.direction = "rtl";
     ctx.textAlign = "center";
     ctx.fillStyle = this.z.textColor;
     for (const l of ph.lines) ctx.fillText(l.text, this.W / 2 + dx, l.baseline);
+    if (this.z.emoji) {          // outside the highlight, at the end (left) of the last row
+      const last = ph.lines[ph.lines.length - 1];
+      ctx.direction = "ltr"; ctx.textAlign = "right";
+      ctx.font = `${Math.max(8, Math.round(ph.px * 0.78))}px "Apple Color Emoji", sans-serif`;
+      ctx.fillText(this.z.emoji, last.left - pad + dx - ph.px * 0.12, last.baseline);
+    }
     ctx.direction = "ltr";
     ctx.textAlign = "left";
   }
@@ -731,15 +611,22 @@ class RivalEngine {
       ctx.drawImage(src, 0, 0);
       ctx.setTransform(1, 0, 0, 1, 0, 0);
     } else ctx.drawImage(src, 0, 0);
-    this.smear(ctx);
+    if (this.z.dof !== false) this.smear(ctx);
     if (this.vig) {
       ctx.globalCompositeOperation = "multiply";
       ctx.drawImage(this.vig, 0, 0, this.W, this.H);
       ctx.globalCompositeOperation = "source-over";
     }
+    gradeAndLight(ctx, this.W, this.H, this.fin, f / this.fps, this.total / this.fps);
+    filmGrain(ctx, this.W, this.H, this.fin, f);
+  }
+  sfxEvents() {
+    const segs = this.segments, endAlone = this.z.endAlone && this.z.finalHold > 0;
+    return { cuts: segs, end: endAlone ? segs[segs.length - 1][0] : null };
   }
 }
 
 window.RivalEngine = RivalEngine;
 window.COMPETITOR_COLORS = COMPETITOR_COLORS;
-window.Rng = Rng;
+window.RIVAL_EMOJIS = RIVAL_EMOJIS;
+window.RIVAL_DEFAULTS = RIVAL_DEFAULTS;

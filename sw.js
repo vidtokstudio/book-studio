@@ -1,6 +1,6 @@
 // Offline cache: the whole app is a handful of static files.
-const CACHE = "abvs-mobile-v2";
-const FILES = ["./", "index.html", "engine.js", "sfx.js", "mux.js", "app.js", "quotes.json", "manifest.webmanifest",
+const CACHE = "abvs-mobile-v3";
+const FILES = ["./", "index.html", "common.js", "rival.js", "zone.js", "book.js", "cine.js", "sfx.js", "mux.js", "app.js", "quotes.json", "texts.json", "manifest.webmanifest",
   "icons/icon-180.png", "icons/icon-192.png", "icons/icon-512.png"];
 
 self.addEventListener("install", (e) => {

@@ -68,13 +68,35 @@
   .stack { display: flex; flex-direction: column; gap: 10px; }
   .stack .primary { background: var(--accent); color: var(--accent-ink); padding: 15px; font-size: 16px; }
   .count { color: var(--muted); font-size: 12px; }
+  .modes { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; background: var(--card); border: 1px solid var(--line);
+    border-radius: 14px; padding: 5px; margin-bottom: 12px; }
+  .modes button { padding: 10px 4px; font-size: 13px; background: transparent; border-radius: 10px; color: var(--muted); line-height: 1.25; }
+  .modes button.on { background: var(--accent); color: var(--accent-ink); }
+  details.grp { padding: 0; }
+  details.grp summary { list-style: none; padding: 14px; font-weight: 600; font-size: 15px; cursor: pointer; display: flex; justify-content: space-between; }
+  details.grp summary::-webkit-details-marker { display: none; }
+  details.grp summary::after { content: "⌄"; color: var(--muted); }
+  details.grp[open] summary::after { content: "⌃"; }
+  details.grp > div { padding: 0 14px 14px; display: flex; flex-direction: column; gap: 12px; }
+  .field .lab { display: flex; justify-content: space-between; font-size: 13.5px; color: var(--muted); margin-bottom: 4px; }
+  .field .lab b { color: var(--text); font-weight: 600; }
+  input[type=range] { width: 100%; accent-color: var(--accent); direction: ltr; }
+  .chk { display: flex; gap: 10px; align-items: center; font-size: 14.5px; }
+  .chk input { width: 20px; height: 20px; accent-color: var(--accent); }
+  .colrow { display: flex; justify-content: space-between; align-items: center; font-size: 14px; color: var(--muted); gap: 8px; }
+  .colrow input[type=color] { width: 54px; height: 34px; border: 0; background: none; padding: 0; }
+  .field input[type=text] { border-radius: 11px; border: 1px solid var(--line); background: #141312; color: var(--text); font: inherit; padding: 10px 12px; }
+  .field label.f { min-width: 0; }
+  button.wide { width: 100%; margin-bottom: 12px; }
 </style>
 </head>
 <body>
 <header>
   <img src="icons/icon-180.png" alt="">
-  <div><h1>استوديو الكتاب العربي</h1><p>وضع «المنافس» على هاتفك، بدون إنترنت</p></div>
+  <div><h1>استوديو الكتاب العربي</h1><p>الأوضاع الأربعة على هاتفك، بدون إنترنت</p></div>
 </header>
+
+<div class="modes" id="modes"></div>
 
 <div class="stage">
   <canvas id="view"></canvas>
@@ -103,25 +125,27 @@
 <section class="card">
   <h2>لون التظليل</h2>
   <div class="swatches" id="swatches"></div>
-  <p class="hint">كل الإعدادات الأخرى مضبوطة مثل فيديوهات المنافس تمامًا. غيّر اللون فقط.</p>
+  <p class="hint" id="colorHint"></p>
 </section>
 
+<div id="modeSettings"></div>
+
 <section class="card">
-  <h2>الفيديو</h2>
+  <h2>الفيديو والصوت</h2>
   <div class="row">
     <label class="f">المدة<select id="duration">
-      <option value="8">8 ثوانٍ</option><option value="10">10 ثوانٍ</option><option value="13">13 ثانية</option><option value="15">15 ثانية</option>
+      <option value="6">6 ثوانٍ</option><option value="8">8 ثوانٍ</option><option value="10">10 ثوانٍ</option><option value="13">13 ثانية</option>
+      <option value="15">15 ثانية</option><option value="20">20 ثانية</option><option value="30">30 ثانية</option>
     </select></label>
-    <label class="f">لغة الصفحات<select id="lang">
-      <option value="es">إسبانية</option><option value="en">إنجليزية</option><option value="fr">فرنسية</option>
-    </select></label>
-  </div>
-  <div class="row">
-    <label class="f">المؤثرات الصوتية<select id="sfx"></select></label>
     <label class="f">الجودة<select id="quality">
       <option value="1080">1080×1920 (تيك توك)</option><option value="720">720×1280 (أسرع)</option>
     </select></label>
   </div>
+  <div class="row">
+    <label class="f">المؤثرات الصوتية<select id="sfx"></select></label>
+  </div>
+  <div class="row field"><div style="flex:1"><div class="lab"><span>مستوى المؤثرات</span><b id="sfxVolV"></b></div>
+    <input type="range" id="sfxVol" min="0" max="2" step="0.05"></div></div>
   <div class="row"><button class="ghost" id="newPages" style="flex:1">🔀 صفحات جديدة</button></div>
 </section>
 
@@ -139,7 +163,11 @@
   </div>
 </div>
 
-<script src="engine.js"></script>
+<script src="common.js"></script>
+<script src="rival.js"></script>
+<script src="zone.js"></script>
+<script src="book.js"></script>
+<script src="cine.js"></script>
 <script src="sfx.js"></script>
 <script src="mux.js"></script>
 <script src="app.js"></script>

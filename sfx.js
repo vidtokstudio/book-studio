@@ -149,35 +149,83 @@ function bed(length) {
   return [room, R];
 }
 
-const SFX_STYLES = { cinematic: "سينمائي", paper: "ورق هادئ", soft: "خفيف جدًا", off: "بدون مؤثرات" };
+function flip(seed, length = 0.42) {
+  const r = new Rng(seed, 7), n = Math.floor(SR * length);
+  const air = mul(band(noise(n, r), 180, 1800), env(n, length * 0.45, length * 0.18, 1.6));
+  const grains = new Float32Array(n);
+  let k = 0;
+  while (k < length * 0.85) {
+    k += -Math.log(1 - r.random()) / (k < length * 0.5 ? 55 : 90);
+    const i = Math.floor(k * SR);
+    if (i < n) { const L = Math.floor(SR * r.uniform(0.002, 0.009)), a = r.uniform(0.3, 1); for (let j = 0; j < L && i + j < n; j++) grains[i + j] += a * 0.5 * (1 - Math.cos(2 * Math.PI * j / L)); }
+  }
+  const crackle = mul(band(noise(n, r), 2200, 11000), grains), swell = env(n, length * 0.55, length * 0.25, 1.2);
+  const tap = new Float32Array(n), i0 = Math.floor(n * r.uniform(0.66, 0.74)), L = Math.floor(SR * 0.05);
+  const tb = mul(band(noise(L, r), 300, 3500), env(L, 0.002, 0.012));
+  for (let j = 0; j < L && i0 + j < n; j++) tap[i0 + j] = tb[j];
+  const mono = air.map((v, i) => (0.9 * v + 0.55 * crackle[i] * (0.4 + swell[i]) + 0.45 * tap[i]) * Math.min(1, i / (SR * 0.01)));
+  return reverb(stereo(norm(mono, 0.8), r.uniform(-0.35, 0.35), 1), 0.25, 0.12);
+}
+function whoosh(seed, length = 0.9) {
+  const r = new Rng(seed, 8), n = Math.floor(SR * length);
+  const cf = (u) => 350 * Math.pow(12, Math.pow(Math.sin(u * Math.PI), 1.5));
+  const x = biquad(biquad(noise(n, r), "bp", cf, 1.1), "bp", cf, 1.1);
+  const e = env(n, length * 0.55, length * 0.2, 1.8), e2 = env(n, length * 0.5, length * 0.2);
+  let ph = 0;
+  const mono = new Float32Array(n);
+  for (let i = 0; i < n; i++) { ph += 2 * Math.PI * (70 - 25 * i / n) / SR; mono[i] = x[i] * e[i]; }
+  const nx = norm(mono, 1);
+  for (let i = 0; i < n; i++) { ph += 0; nx[i] += 0.25 * Math.sin(2 * Math.PI * (70 - 12.5 * i / n) * i / SR) * e2[i]; }
+  return reverb(stereo(norm(nx, 0.7), 0, 1), 0.6, 0.22);
+}
+function riser(seed, length = 1.6) {
+  const r = new Rng(seed, 9), n = Math.floor(SR * length);
+  const nz = biquad(noise(n, r), "bp", (u) => 400 * Math.pow(15, u), 2);
+  const mono = new Float32Array(n);
+  for (let i = 0; i < n; i++) {
+    const u = i / n, t = i / SR;
+    let tone = 0;
+    [220, 330, 440].forEach((f0, k) => { tone += Math.sin(2 * Math.PI * f0 * (t + 0.5 * t * u * u / 3)) / (k + 1); });
+    mono[i] = (0.8 * nz[i] + 0.12 * tone) * Math.pow(u, 2.2);
+  }
+  const fade = Math.floor(SR * 0.03);
+  for (let i = 0; i < fade; i++) mono[n - 1 - i] *= i / fade;
+  return reverb(stereo(norm(mono, 0.6), 0, 1), 0.5, 0.2);
+}
 
-// events of the Competitor mode: a tick per cut (a riffle when fast), the ending on the last page
-function sfxEvents(engine, style) {
-  const segs = engine.segments, fps = engine.fps, seed = 11;
-  const lastIsEnd = engine.z.endAlone && engine.z.finalHold > 0;
-  const endFrame = lastIsEnd ? segs[segs.length - 1][0] : null;
-  const r = new Rng(seed, 6);
-  let ev = [];
+const SFX_STYLES = { cinematic: "سينمائي (قلب، انتقال، سحب، ضربة النهاية)", paper: "واقعي هادئ (ورق فقط)", soft: "خفيف جدًا", off: "بدون مؤثرات" };
+
+// a tick per page change; fast runs get quieter, varied ticks so they sound like a riffle
+function cutTicks(segs, fps, seed, upto) {
+  const r = new Rng(seed, 6), ev = [];
   let lastT = -1;
   for (let i = 1; i < segs.length; i++) {
     const a = segs[i][0];
-    if (endFrame !== null && a >= endFrame) break;
+    if (upto !== null && upto !== undefined && a >= upto) break;
     const t = a / fps;
     if (t - lastT < 1 / 32) continue;
-    const prev = segs[i - 1][1];
-    const g = 0.35 + 0.65 * Math.min(1, prev / (8 * fps / 30));
+    const g = 0.35 + 0.65 * Math.min(1, segs[i - 1][1] / (8 * fps / 30));
     ev.push({ t, kind: "tick", gain: g * r.uniform(0.8, 1), seed: seed * 1000 + i });
     lastT = t;
   }
-  if (style === "cinematic") ev.push({ t: 0, kind: "swipe", gain: 0.55, seed: 3 });
-  if (endFrame !== null) {
-    const t = endFrame / fps;
-    if (style === "cinematic") ev.push({ t: Math.max(0, t - 0.04), kind: "impact", gain: 0.9, seed: 0 }, { t: t + 0.05, kind: "chime", gain: 0.55, seed: 0 });
-    else if (style === "soft") ev.push({ t, kind: "chime", gain: 0.45, seed: 0 });
-    else ev.push({ t, kind: "swipe_soft", gain: 0.5, seed: 0 });
-  }
-  if (style === "paper") ev = ev.map((e) => ["swipe", "impact", "chime"].includes(e.kind) ? { ...e, kind: "swipe_soft", gain: e.gain * 0.6 } : e);
-  else if (style === "soft") ev = ev.filter((e) => ["tick", "chime", "swipe_soft"].includes(e.kind)).map((e) => ({ ...e, gain: e.gain * 0.55 }));
+  return ev;
+}
+function ending(t, style) {
+  if (style === "cinematic") return [{ t: Math.max(0, t - 0.04), kind: "impact", gain: 0.9, seed: 0 }, { t: t + 0.05, kind: "chime", gain: 0.55, seed: 0 }];
+  if (style === "soft") return [{ t, kind: "chime", gain: 0.45, seed: 0 }];
+  return [{ t, kind: "swipe_soft", gain: 0.5, seed: 0 }];
+}
+// events of any engine: engine.sfxEvents() gives its cuts / transitions / ending
+function sfxEvents(engine, style) {
+  const info = engine.sfxEvents(style), fps = engine.fps;
+  let ev = [];
+  if (info.cuts) ev = cutTicks(info.cuts, fps, info.seed ?? 11, info.upto ?? info.end);
+  if (info.events) ev.push(...info.events);
+  if (info.cuts && info.seed === undefined && style === "cinematic") ev.push({ t: 0, kind: "swipe", gain: 0.55, seed: 3 });
+  if (info.end !== null && info.end !== undefined) ev.push(...ending(info.end / fps, style));
+  if (info.endT !== undefined) ev.push(...ending(info.endT, style));
+  if (style === "paper") ev = ev.map((e) => ["whoosh", "riser", "impact", "chime", "swipe"].includes(e.kind) ? { ...e, kind: "swipe_soft", gain: e.gain * 0.6 } : e);
+  else if (style === "soft") ev = ev.filter((e) => ["tick", "flip", "chime", "swipe_soft"].includes(e.kind)).map((e) => ({ ...e, gain: e.gain * 0.55 }));
   return ev.sort((a, b) => a.t - b.t);
 }
 
@@ -188,7 +236,7 @@ function sound(e) {
     _cache[key] = {
       tick: () => tick(sd), swipe: () => swipe(sd),
       swipe_soft: () => swipe(sd, 0.4).map((ch) => ch.map((v) => v * 0.45)),
-      impact: () => impact(sd), chime: () => chime(sd),
+      impact: () => impact(sd), chime: () => chime(sd), flip: () => flip(sd), whoosh: () => whoosh(sd), riser: () => riser(sd),
     }[e.kind]();
   }
   return _cache[key];
@@ -206,7 +254,7 @@ function buildSfx(audioCtx, engine, style = "cinematic", volume = 0.8) {
     const m = Math.min(sl.length, n - a);
     for (let i = 0; i < m; i++) { L[a + i] += sl[i] * e.gain; R[a + i] += sr[i] * e.gain; }
   }
-  if (style !== "soft") {
+  if (style === "cinematic" || style === "paper") {
     const [bl, br] = bed(dur);
     const k = style === "paper" ? 0.6 : 0.4;
     for (let i = 0; i < n; i++) { L[i] += bl[i] * k; R[i] += br[i] * k; }
@@ -225,3 +273,4 @@ function buildSfx(audioCtx, engine, style = "cinematic", volume = 0.8) {
 
 window.buildSfx = buildSfx;
 window.SFX_STYLES = SFX_STYLES;
+window.sfxEvents = sfxEvents;
