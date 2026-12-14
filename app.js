@@ -147,6 +147,7 @@ async function keepAwake(on) {
 async function play(record) {
   if (busy) return;
   if (!S.text.trim()) { $("text").focus(); return; }
+  if (record && window.VideoEncoder && window.VideoFrame) return encodeVideo();
   busy = true;
   hideResult();
   // the audio context must start inside the tap (iOS)
@@ -206,6 +207,34 @@ async function play(record) {
   const blob = new Blob(chunks, { type: type.split(";")[0] });
   showResult(blob);
 }
+// frame-exact export: every frame encoded at a constant 30 fps (no stutter after TikTok re-encodes)
+async function encodeVideo() {
+  busy = true;
+  hideResult();
+  sheet(true, "جارٍ صنع الفيديو…", "يُصنع إطارًا بإطار بجودة ثابتة. ابقَ في التطبيق حتى ينتهي.");
+  setProgress(0);
+  badge("● صنع");
+  await keepAwake(true);
+  try {
+    engine = makeEngine();
+    view.width = engine.W; view.height = engine.H;
+    await new Promise((r) => setTimeout(r, 30));
+    const AC = window.AudioContext || window.webkitAudioContext;
+    const ac = new AC();
+    const buf = buildSfx(ac, engine, S.sfx, 0.8);
+    ac.close && ac.close();
+    const blob = await encodeMov(engine, view, buf, setProgress);
+    busy = false; badge(""); keepAwake(false);
+    showResult(blob);
+  } catch (e) {
+    console.error(e);
+    busy = false; badge(""); keepAwake(false); sheet(false);
+    play.noEncoder = true;
+    if (confirm("تعذّر الترميز الدقيق على هذا الجهاز. هل أسجّل الفيديو بالطريقة العادية؟")) { busy = false; recordRealtime(); }
+  }
+}
+function recordRealtime() { const v = window.VideoEncoder; window.VideoEncoder = undefined; play(true).finally(() => { window.VideoEncoder = v; }); }
+
 function setProgress(v) { $("prog").firstElementChild.style.width = (v * 100).toFixed(1) + "%"; }
 function finish(ac) {
   busy = false;
@@ -217,7 +246,7 @@ function finish(ac) {
 }
 
 function showResult(blob) {
-  const ext = blob.type.includes("mp4") ? "mp4" : "webm";
+  const ext = blob.type.includes("quicktime") ? "mov" : blob.type.includes("mp4") ? "mp4" : "webm";
   const stamp = new Date().toISOString().slice(0, 16).replace(/[-:T]/g, "");
   const name = `book-video-${stamp}.${ext}`;
   const file = new File([blob], name, { type: blob.type });
