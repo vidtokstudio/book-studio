@@ -1,0 +1,146 @@
+<!doctype html>
+<html lang="ar" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+<title>استوديو الكتاب</title>
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="استوديو الكتاب">
+<meta name="theme-color" content="#121110">
+<link rel="apple-touch-icon" href="icons/icon-180.png">
+<link rel="icon" href="icons/icon-192.png">
+<link rel="manifest" href="manifest.webmanifest">
+<style>
+  :root {
+    --bg: #121110; --card: #1c1a18; --line: #2c2926; --text: #f3efe8; --muted: #a39b90;
+    --accent: #F9A4C7; --accent-ink: #1a1214; --radius: 18px;
+  }
+  [hidden] { display: none !important; }
+  * { box-sizing: border-box; -webkit-tap-highlight-color: transparent; }
+  html, body { margin: 0; background: var(--bg); color: var(--text);
+    font-family: -apple-system, "SF Arabic", "Geeza Pro", system-ui, sans-serif; }
+  body { padding: calc(env(safe-area-inset-top) + 10px) 14px calc(env(safe-area-inset-bottom) + 96px); }
+  header { display: flex; align-items: center; gap: 10px; margin: 4px 2px 12px; }
+  header img { width: 38px; height: 38px; border-radius: 10px; }
+  header h1 { font-size: 19px; margin: 0; font-weight: 700; }
+  header p { margin: 1px 0 0; color: var(--muted); font-size: 12.5px; }
+  .stage { position: relative; margin: 0 auto 14px; width: min(100%, calc(52vh * 9 / 16)); aspect-ratio: 9 / 16;
+    border-radius: 16px; overflow: hidden; background: #000; box-shadow: 0 10px 40px rgba(0,0,0,.45); }
+  .stage canvas, .stage video { width: 100%; height: 100%; display: block; object-fit: cover; }
+  .stage video { position: absolute; inset: 0; background: #000; }
+  .badge { position: absolute; top: 10px; right: 10px; background: rgba(0,0,0,.55); color: #fff; font-size: 12px;
+    padding: 5px 10px; border-radius: 99px; backdrop-filter: blur(8px); -webkit-backdrop-filter: blur(8px); display: none; }
+  .badge.on { display: block; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: var(--radius); padding: 14px; margin-bottom: 12px; }
+  .card h2 { font-size: 14px; margin: 0 0 10px; color: var(--muted); font-weight: 600; }
+  textarea { width: 100%; min-height: 76px; resize: vertical; border-radius: 12px; border: 1px solid var(--line);
+    background: #141312; color: var(--text); font: 20px/1.6 "Times New Roman", "Geeza Pro", serif; padding: 10px 12px; }
+  textarea:focus, select:focus { outline: 2px solid var(--accent); outline-offset: 1px; }
+  .row { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+  .row + .row { margin-top: 10px; }
+  select { flex: 1; min-width: 0; appearance: none; -webkit-appearance: none; border-radius: 11px; border: 1px solid var(--line);
+    background: #141312 url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='8'%3E%3Cpath d='M1 1l5 5 5-5' stroke='%23a39b90' fill='none' stroke-width='1.6'/%3E%3C/svg%3E") no-repeat left 12px center;
+    color: var(--text); font: inherit; font-size: 15px; padding: 10px 12px 10px 30px; }
+  label.f { display: flex; flex-direction: column; gap: 5px; flex: 1; min-width: 120px; font-size: 12.5px; color: var(--muted); }
+  button { font: inherit; border: 0; border-radius: 12px; padding: 11px 14px; font-size: 15px; font-weight: 600;
+    background: #2a2724; color: var(--text); cursor: pointer; }
+  button:active { transform: scale(.98); }
+  button.ghost { background: transparent; border: 1px solid var(--line); }
+  .swatches { display: flex; gap: 10px; align-items: center; }
+  .sw { width: 40px; height: 40px; border-radius: 50%; border: 2px solid transparent; padding: 0; position: relative; }
+  .sw.on { border-color: #fff; box-shadow: 0 0 0 3px rgba(255,255,255,.15); }
+  .sw.custom { background: conic-gradient(#f66, #fd5, #6d6, #6cf, #a7f, #f6a, #f66); overflow: hidden; }
+  .sw.custom input { position: absolute; inset: 0; opacity: 0; width: 100%; height: 100%; }
+  .hint { color: var(--muted); font-size: 12.5px; margin: 8px 2px 0; line-height: 1.6; }
+  .bar { position: fixed; left: 0; right: 0; bottom: 0; padding: 10px 14px calc(env(safe-area-inset-bottom) + 10px);
+    background: linear-gradient(to top, var(--bg) 70%, rgba(18,17,16,0)); display: flex; gap: 10px; }
+  .bar button { flex: 1; padding: 15px; font-size: 16px; border-radius: 14px; }
+  .bar .primary { flex: 1.6; background: var(--accent); color: var(--accent-ink); }
+  .sheet { position: fixed; inset: 0; background: rgba(0,0,0,.6); display: none; align-items: flex-end; z-index: 10; }
+  .sheet.on { display: flex; }
+  .sheet .in { background: var(--card); width: 100%; border-radius: 22px 22px 0 0; padding: 18px 16px calc(env(safe-area-inset-bottom) + 18px); }
+  .sheet h3 { margin: 0 0 6px; font-size: 18px; }
+  .sheet p { margin: 0 0 14px; color: var(--muted); font-size: 14px; line-height: 1.6; }
+  .progress { height: 8px; background: #2a2724; border-radius: 99px; overflow: hidden; margin: 6px 0 14px; }
+  .progress i { display: block; height: 100%; width: 0; background: var(--accent); transition: width .15s linear; }
+  .stack { display: flex; flex-direction: column; gap: 10px; }
+  .stack .primary { background: var(--accent); color: var(--accent-ink); padding: 15px; font-size: 16px; }
+  .count { color: var(--muted); font-size: 12px; }
+</style>
+</head>
+<body>
+<header>
+  <img src="icons/icon-180.png" alt="">
+  <div><h1>استوديو الكتاب العربي</h1><p>وضع «المنافس» على هاتفك، بدون إنترنت</p></div>
+</header>
+
+<div class="stage">
+  <canvas id="view"></canvas>
+  <video id="result" playsinline controls hidden></video>
+  <span class="badge" id="badge"></span>
+</div>
+
+<section class="card">
+  <h2>الجملة</h2>
+  <textarea id="text" dir="rtl" placeholder="اكتب جملتك هنا…"></textarea>
+  <div class="row">
+    <button id="newQuote" style="flex:1">✨ اقتباس جديد</button>
+    <span class="count" id="count"></span>
+  </div>
+  <div class="row">
+    <label class="f">الموضوع<select id="cat"></select></label>
+    <label class="f">اللغة<select id="style">
+      <option value="fusha">الفصحى</option><option value="darija">الدارجة الجزائرية</option><option value="all">الاثنتان</option>
+    </select></label>
+    <label class="f">الطول<select id="length">
+      <option value="any">كل الأطوال</option><option value="short">قصيرة</option><option value="long">طويلة</option>
+    </select></label>
+  </div>
+</section>
+
+<section class="card">
+  <h2>لون التظليل</h2>
+  <div class="swatches" id="swatches"></div>
+  <p class="hint">كل الإعدادات الأخرى مضبوطة مثل فيديوهات المنافس تمامًا. غيّر اللون فقط.</p>
+</section>
+
+<section class="card">
+  <h2>الفيديو</h2>
+  <div class="row">
+    <label class="f">المدة<select id="duration">
+      <option value="8">8 ثوانٍ</option><option value="10">10 ثوانٍ</option><option value="13">13 ثانية</option><option value="15">15 ثانية</option>
+    </select></label>
+    <label class="f">لغة الصفحات<select id="lang">
+      <option value="es">إسبانية</option><option value="en">إنجليزية</option><option value="fr">فرنسية</option>
+    </select></label>
+  </div>
+  <div class="row">
+    <label class="f">المؤثرات الصوتية<select id="sfx"></select></label>
+    <label class="f">الجودة<select id="quality">
+      <option value="1080">1080×1920 (تيك توك)</option><option value="720">720×1280 (أسرع)</option>
+    </select></label>
+  </div>
+  <div class="row"><button class="ghost" id="newPages" style="flex:1">🔀 صفحات جديدة</button></div>
+</section>
+
+<div class="bar">
+  <button id="preview">▶︎ معاينة</button>
+  <button class="primary" id="make">🎬 صنع الفيديو</button>
+</div>
+
+<div class="sheet" id="sheet">
+  <div class="in">
+    <h3 id="sheetTitle">جارٍ صنع الفيديو…</h3>
+    <p id="sheetText">اترك الشاشة مفتوحة حتى ينتهي.</p>
+    <div class="progress" id="prog"><i></i></div>
+    <div class="stack" id="sheetActions"></div>
+  </div>
+</div>
+
+<script src="engine.js"></script>
+<script src="sfx.js"></script>
+<script src="app.js"></script>
+</body>
+</html>
